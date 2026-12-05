@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Web Android Emulator & Media Storage</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0f1115;
+      color: #f3f4f6;
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+    }
+    .sidebar {
+      width: 380px;
+      padding: 20px;
+      background: #181b20;
+      border-right: 1px solid #2a2f3a;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      overflow-y: auto;
+    }
+    h2 {
+      margin: 0;
+      font-size: 1.2rem;
+      color: #60a5fa;
+    }
+    .card {
+      background: #22262e;
+      padding: 16px;
+      border-radius: 10px;
+      border: 1px solid #2f3542;
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    button {
+      padding: 9px 12px;
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.85rem;
+    }
+    button:hover { background: #1d4ed8; }
+    button.secondary {
+      background: #374151;
+      padding: 5px 10px;
+      font-size: 0.78rem;
+    }
+    button.secondary:hover { background: #4b5563; }
+    button.danger {
+      background: #991b1b;
+      padding: 5px 8px;
+      font-size: 0.75rem;
+    }
+    button.danger:hover { background: #b91c1c; }
+    input[type="file"] {
+      width: 100%;
+      margin: 8px 0;
+      font-size: 0.85rem;
+      color: #d1d5db;
+    }
+    #status {
+      font-size: 0.82rem;
+      color: #9ca3af;
+      margin-top: 8px;
+    }
+    .file-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 360px;
+      overflow-y: auto;
+    }
+    .file-item {
+      background: #181b20;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid #2d333f;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .file-name {
+      font-size: 0.85rem;
+      font-weight: 600;
+      word-break: break-all;
+      color: #e5e7eb;
+    }
+    .file-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.75rem;
+      color: #9ca3af;
+    }
+    .file-actions {
+      display: flex;
+      gap: 6px;
+    }
+    .viewer {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #090a0d;
+      padding: 16px;
+    }
+    iframe {
+      width: 420px;
+      height: 780px;
+      max-height: 95vh;
+      border: 2px solid #2f3542;
+      border-radius: 18px;
+      background: #000;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+    }
+  </style>
+</head>
+<body>
+  <div class="sidebar">
+    <h2>Android Web Emulator</h2>
+
+    <!-- APK Uploader -->
+    <div class="card">
+      <strong>1. Install APK (e.g. VidMate)</strong>
+      <input type="file" id="apkInput" accept=".apk" />
+      <button style="width: 100%;" onclick="uploadApk()">Upload & Install APK</button>
+      <div id="status">Ready to install APK.</div>
+    </div>
+
+    <!-- Internal Storage / Downloaded Videos Panel -->
+    <div class="card" style="flex: 1; display: flex; flex-direction: column;">
+      <div class="card-header">
+        <strong>2. Saved Videos (/sdcard/Download)</strong>
+        <button class="secondary" onclick="loadDownloads()">Refresh</button>
+      </div>
+      <div id="fileList" class="file-list">
+        <div style="font-size: 0.82rem; color: #9ca3af;">Loading internal storage...</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="viewer">
+    <!-- Live Android Screen Stream -->
+    <iframe id="streamFrame" title="Android Emulator Screen"></iframe>
+  </div>
+
+  <script>
+    // Dynamically point iframe to the same host on port 8000 (works both locally and on VPS IP)
+    document.getElementById('streamFrame').src = `${window.location.protocol}//${window.location.hostname}:8000`;
+
+    async function uploadApk() {
+      const fileInput = document.getElementById('apkInput');
+      const status = document.getElementById('status');
+
+      if (!fileInput.files.length) {
+        status.textContent = 'Please select an .apk file first.';
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append('apk', fileInput.files[0]);
+      status.textContent = 'Installing APK into Android VM...';
+
+      try {
+        const res = await fetch('/api/install-apk', {
+          method: 'POST',
+          body: formData
+        });
+        const data = await res.json();
+        status.textContent = res.ok ? data.message : `Error: ${data.error}`;
+      } catch {
+        status.textContent = 'Network error during upload.';
+      }
+    }
+
+    async function loadDownloads() {
+      const listEl = document.getElementById('fileList');
+      try {
+        const res = await fetch('/api/downloads');
+        const data = await res.json();
+
+        if (!data.files || data.files.length === 0) {
+          listEl.innerHTML = '<div style="font-size: 0.82rem; color: #9ca3af;">No downloaded videos found yet. Download a video inside VidMate and it will appear here.</div>';
+          return;
+        }
+
+        listEl.innerHTML = data.files.map(file => `
+          <div class="file-item">
+            <div class="file-name">${escapeHtml(file.name)}</div>
+            <div class="file-meta">
+              <span>${file.sizeMB} MB</span>
+              <div class="file-actions">
+                <a href="/api/downloads/file?path=${encodeURIComponent(file.relativePath)}" download>
+                  <button class="secondary">Download</button>
+                </a>
+                <button class="danger" onclick="deleteFile('${encodeURIComponent(file.relativePath)}')">Delete</button>
+              </div>
+            </div>
+          </div>
+        `).join('');
+      } catch {
+        listEl.innerHTML = '<div style="font-size: 0.82rem; color: #f87171;">Failed to read internal storage.</div>';
+      }
+    }
+
+    async function deleteFile(encodedPath) {
+      await fetch(`/api/downloads/file?path=${encodedPath}`, { method: 'DELETE' });
+      loadDownloads();
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
+    // Initial load + auto-refresh every 5 seconds to detect newly finished VidMate downloads
+    loadDownloads();
+    setInterval(loadDownloads, 5000);
+  </script>
+</body>
+</html>
